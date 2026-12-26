@@ -40,11 +40,12 @@ jobs:
           set -euo pipefail
           DYLIB=build/FilzaApplySandboxExt.dylib
           file "$DYLIB"
-          llvm-nm -u "$DYLIB" | head -20
-          for s in "Bundle IDs" "Change bundle ID" "Packing %lu entries" "terminus_sandbox_escape"; do
+          llvm-objdump --macho --private-headers "$DYLIB" | grep -i "name @executable_path/Frameworks/FilzaApplySandboxExt.dylib"
+          for s in "Bundle IDs" "Packing %lu entries" "FilzaApplySandboxExt" "CFBundleIdentifier"; do
             strings -a "$DYLIB" | grep -qF "$s" || { echo "missing: $s"; exit 1; }
           done
-          llvm-objdump --macho --section-headers "$DYLIB" | grep -i HWX || echo "no HWX section listed"
+          llvm-objdump --macho --section-headers "$DYLIB" | grep -i HWX
+          echo "dylib ok: $(stat -c%s "$DYLIB") bytes"
 
       - name: Build ipa
         run: |
