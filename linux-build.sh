@@ -18,7 +18,7 @@ rm -rf "$OUT"
 mkdir -p "$OBJ"
 
 INCLUDES=(
-  -I. -IXPF/src -IXPF/external/ChOma/include
+  -Ishim -I. -IXPF/src -IXPF/external/ChOma/include
   -Iterminus/krw -Iterminus/kaslr -Iterminus/kpf
   -Iterminus/third_party/libgrabkernel2/include
   -Iterminus/third_party/partial/include
