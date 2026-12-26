@@ -22,7 +22,6 @@ INCLUDES=(
   -Iterminus/krw -Iterminus/kaslr -Iterminus/kpf
   -Iterminus/third_party/libgrabkernel2/include
   -Iterminus/third_party/partial/include
-  -Dgrab_kernelcache=terminus_grab_kernelcache
 )
 
 BASE_FLAGS=(
