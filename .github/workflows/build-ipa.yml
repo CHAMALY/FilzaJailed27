@@ -1,0 +1,86 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label (macos-latest = arm64, macos-13 = intel)"
+        required: false
+        default: "macos-latest"
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos
+        run: |
+          set -euo pipefail
+          export THEOS="$RUNNER_TEMP/theos"
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build tweak
+        run: |
+          set -euo pipefail
+          make -j"$(sysctl -n hw.ncpu)" 2>&1 | tail -40
+          echo "--- dylibs ---"
+          find .theos -name '*.dylib' | sort
+
+      - name: Inject into Filza ipa
+        run: |
+          set -euo pipefail
+          DYLIB="$(find .theos/obj -maxdepth 1 -name 'FilzaApplySandboxExt.dylib' | head -1)"
+          if [ -z "$DYLIB" ]; then
+            DYLIB="$(find .theos/obj -name 'FilzaApplySandboxExt.dylib' | grep -v '/arm64' | head -1)"
+          fi
+          echo "DYLIB=$DYLIB"
+          test -s "$DYLIB"
+          lipo -info "$DYLIB"
+
+          # Sanity: the new tool must actually be inside the binary.
+          for s in "Bundle IDs" "Change bundle ID" "Packing %lu entries"; do
+            strings -a "$DYLIB" | grep -qF "$s" || { echo "missing string: $s"; exit 1; }
+          done
+
+          curl -fL -o base.ipa https://github.com/34306/FilzaJailed27/releases/download/3.3/FilzaJailed27.ipa
+          rm -rf stage && mkdir stage
+          (cd stage && unzip -q ../base.ipa)
+          cp "$DYLIB" stage/Payload/Filza.app/Frameworks/FilzaApplySandboxExt.dylib
+          codesign --force --sign - stage/Payload/Filza.app/Frameworks/FilzaApplySandboxExt.dylib
+          codesign -dv stage/Payload/Filza.app/Frameworks/FilzaApplySandboxExt.dylib 2>&1 | head -3
+          ls -la stage/Payload/Filza.app/Frameworks/
+          # The old signature no longer matches the swapped dylib; the ipa is
+          # re-signed by the user's signer anyway.
+          rm -rf stage/Payload/Filza.app/_CodeSignature
+          rm -f stage/Payload/Filza.app/embedded.mobileprovision
+          (cd stage && zip -qry -X ../FilzaJailed27-BundleID.ipa Payload)
+          unzip -l FilzaJailed27-BundleID.ipa | tail -5
+          du -h FilzaJailed27-BundleID.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilzaJailed27-BundleID
+          path: FilzaJailed27-BundleID.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="bundleid-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" FilzaJailed27-BundleID.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "FilzaJailed27 + Bundle ID tool ($TAG)" \
+            --notes-file .github/release-notes.md
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
