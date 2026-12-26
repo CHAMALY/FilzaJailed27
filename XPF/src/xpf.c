@@ -1,3 +1,7 @@
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <choma/Fat.h>
 #include <choma/MachO.h>
 #include <choma/PatchFinder.h>
