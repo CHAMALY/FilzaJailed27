@@ -1,0 +1,81 @@
+name: build-linux
+on:
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm zip unzip file >/dev/null
+          clang --version | head -2
+          ld64.lld --version || true
+
+      - name: iOS SDK
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git sdk-src
+          cd sdk-src
+          git sparse-checkout set iPhoneOS16.5.sdk
+          cd ..
+          du -sh sdk-src/iPhoneOS16.5.sdk
+          ls sdk-src/iPhoneOS16.5.sdk | head
+
+      - name: Build dylib on Linux
+        run: |
+          set -euo pipefail
+          chmod +x linux-build.sh
+          SDK="$PWD/sdk-src/iPhoneOS16.5.sdk" ./linux-build.sh
+          ls -la build/
+          llvm-objdump --macho --private-headers build/FilzaApplySandboxExt.dylib | head -40 || true
+
+      - name: Verify dylib
+        run: |
+          set -euo pipefail
+          DYLIB=build/FilzaApplySandboxExt.dylib
+          file "$DYLIB"
+          llvm-nm -u "$DYLIB" | head -20
+          for s in "Bundle IDs" "Change bundle ID" "Packing %lu entries" "terminus_sandbox_escape"; do
+            strings -a "$DYLIB" | grep -qF "$s" || { echo "missing: $s"; exit 1; }
+          done
+          llvm-objdump --macho --section-headers "$DYLIB" | grep -i HWX || echo "no HWX section listed"
+
+      - name: Build ipa
+        run: |
+          set -euo pipefail
+          DYLIB=build/FilzaApplySandboxExt.dylib
+          curl -fL -o base.ipa https://github.com/34306/FilzaJailed27/releases/download/3.3/FilzaJailed27.ipa
+          rm -rf stage && mkdir stage
+          (cd stage && unzip -q ../base.ipa)
+          cp "$DYLIB" stage/Payload/Filza.app/Frameworks/FilzaApplySandboxExt.dylib
+          surface="$(stat -c%s stage/Payload/Filza.app/Frameworks/FilzaApplySandboxExt.dylib)"
+          old="$(stat -c%s base.ipa)"
+          echo "dylib $surface bytes, base ipa $old bytes"
+          rm -rf stage/Payload/Filza.app/_CodeSignature
+          rm -f stage/Payload/Filza.app/embedded.mobileprovision
+          (cd stage && zip -qry -X ../FilzaJailed27-BundleID.ipa Payload)
+          unzip -l FilzaJailed27-BundleID.ipa | grep -E "dylib|Info.plist|Filza$" | head -6
+          du -h FilzaJailed27-BundleID.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FilzaJailed27-BundleID
+          path: FilzaJailed27-BundleID.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="bundleid-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" FilzaJailed27-BundleID.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "FilzaJailed27 + Bundle ID tool ($TAG)" \
+            --notes-file .github/release-notes.md
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
