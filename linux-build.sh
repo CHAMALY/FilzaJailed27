@@ -51,7 +51,7 @@ ARC_FILES=(
 SOURCES=(
   Tweak.m sandbox_escape.m apfs_own.m bundleid.m
   kexploit/kexploit_opa334.m kexploit/krw.m kexploit/kutils.m kexploit/offsets.m kexploit/vnode.m
-  utils/file.c utils/hexdump.c utils/process.c
+  utils/file.c utils/hexdump.c
   kpf/patchfinder.m
   XPF/src/xpf.c XPF/src/common.c XPF/src/decompress.c XPF/src/bad_recovery.c
   XPF/src/non_ppl.c XPF/src/ppl.c
@@ -83,15 +83,25 @@ is_arc() {
 }
 
 objects=()
+failed=()
 for src in "${SOURCES[@]}"; do
-  [[ -f "$src" ]] || { echo "missing source: $src" >&2; exit 1; }
+  if [[ ! -f "$src" ]]; then echo "missing source: $src" >&2; failed+=("$src"); continue; fi
   obj="$OBJ/$(echo "$src" | tr '/.' '__').o"
   flags=("${BASE_FLAGS[@]}")
   is_arc "$src" && flags+=(-fobjc-arc)
   echo "CC $src"
-  "$CC" "${flags[@]}" -c "$src" -o "$obj"
-  objects+=("$obj")
+  if "$CC" "${flags[@]}" -c "$src" -o "$obj"; then
+    objects+=("$obj")
+  else
+    failed+=("$src")
+  fi
 done
+
+if (( ${#failed[@]} )); then
+  echo "=== COMPILE FAILURES: ${#failed[@]} ==="
+  printf 'FAILED %s\n' "${failed[@]}"
+  exit 1
+fi
 
 HWX=(read read_h12 write_max write_exact6 zero zero_h12 zero_h18)
 SECTIONS=()
