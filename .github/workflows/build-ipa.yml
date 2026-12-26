@@ -1,0 +1,88 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos
+        run: |
+          set -euo pipefail
+          export THEOS="$RUNNER_TEMP/theos"
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Build tweak
+        run: |
+          set -euo pipefail
+          make -j"$(sysctl -n hw.ncpu)" 2>&1 | tail -40
+          echo "--- dylibs ---"
+          find .theos -name '*.dylib' | sort
+
+      - name: Inject into Filza ipa
+        run: |
+          set -euo pipefail
+          DYLIB="$(find .theos/obj -maxdepth 1 -name 'FilzaApplySandboxExt.dylib' | head -1)"
+          if [ -z "$DYLIB" ]; then
+            DYLIB="$(find .theos/obj -name 'FilzaApplySandboxExt.dylib' | grep -v '/arm64' | head -1)"
+          fi
+          echo "DYLIB=$DYLIB"
+          test -s "$DYLIB"
+          lipo -info "$DYLIB"
+
+          # Sanity: the new tool must actually be inside the binary.
+          for s in "Bundle IDs" "Change bundle ID" "Packing %lu entries"; do
+            strings -a "$DYLIB" | grep -qF "$s" || { echo "missing string: $s"; exit 1; }
+          done
+
+          curl -fL -o base.ipa https://github.com/34306/FilzaJailed27/releases/download/3.3/FilzaJailed27.ipa
+          rm -rf stage && mkdir stage
+          (cd stage && unzip -q ../base.ipa)
+          cp "$DYLIB" stage/Payload/Filza.app/Frameworks/FilzaApplySandboxExt.dylib
+          ls -la stage/Payload/Filza.app/Frameworks/
+          # The author signature no longer matches the swapped dylib; the ipa is
+          # re-signed by the user's signer anyway.
+          rm -f stage/Payload/Filza.app/embedded.mobileprovision
+          (cd stage && zip -qry -X ../FilzaJailed27-BundleID.ipa Payload)
+          unzip -l FilzaJailed27-BundleID.ipa | tail -5
+          du -h FilzaJailed27-BundleID.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilzaJailed27-BundleID
+          path: FilzaJailed27-BundleID.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="bundleid-$(date -u +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" FilzaJailed27-BundleID.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "FilzaJailed27 + Bundle ID tool ($TAG)" \
+            --notes "Filza 5.0.1 with the iOS 27 Terminus sandbox escape and a new Bundle ID tool.
+
+Open the **ID** bubble inside Filza (or the *Bundle ID* button on the Apps screen):
+* lists every installed app with its bundle identifier, bundle path and data container
+* copies or changes the identifier: the app is packaged into Documents/BundleID/<id>-<App>.ipa
+  with the new identifier applied to the app, its extensions, its watch app and the
+  companion keys that point at it
+* share the ipa straight to Sideloadly / ESign / AppDB to install it
+
+The .ipa is unsigned after the identifier change - any signer re-signs it - so the
+original app stays installed and the new one installs next to it."
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"

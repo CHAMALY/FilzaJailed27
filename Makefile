@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = FilzaApplySandboxExt
 
 # --- Tweak + sandbox escape ---
-FilzaApplySandboxExt_FILES = Tweak.m sandbox_escape.m apfs_own.m
+FilzaApplySandboxExt_FILES = Tweak.m sandbox_escape.m apfs_own.m bundleid.m
 
 # --- kexploit ---
 FilzaApplySandboxExt_FILES += kexploit/kexploit_opa334.m kexploit/krw.m kexploit/kutils.m kexploit/offsets.m kexploit/vnode.m
@@ -41,6 +41,8 @@ TERMINUS_INCLUDES = -I$(PWD)/terminus/krw -I$(PWD)/terminus/kaslr -I$(PWD)/termi
     -Dgrab_kernelcache=terminus_grab_kernelcache
 # Terminus is written for ARC; the rest of the tweak is not.
 $(foreach f,$(TERMINUS_OBJC),$(eval $(f)_CFLAGS = -fobjc-arc $(TERMINUS_INCLUDES)))
+# The bundle-ID tool is ARC as well.
+bundleid.m_CFLAGS = -fobjc-arc
 terminus/kaslr/kaslr_slide.c_CFLAGS = $(TERMINUS_INCLUDES)
 terminus/kaslr/leak.c_CFLAGS = $(TERMINUS_INCLUDES)
 terminus/kpf/kpf.c_CFLAGS = $(TERMINUS_INCLUDES)

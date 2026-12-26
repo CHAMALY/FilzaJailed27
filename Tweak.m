@@ -8,6 +8,7 @@
 #include "sandbox_escape.h"
 #include "apfs_own.h"
 #include "terminus_bridge.h"
+#include "bundleid.h"
 
 #pragma mark - Root Helper Hooks
 
@@ -725,6 +726,8 @@ static void installHooks(void) {
         Method m = class_getInstanceMethod(appsVC, NSSelectorFromString(@"browserView:didSelectItemAtIndexPath:"));
         if (m) { orig_didSelectItem = method_getImplementation(m); method_setImplementation(m, (IMP)hook_didSelectItem); }
     }
+
+    BIDInstallHooks();
 
     NSLog(@"[Tweak] All hooks installed");
 }
