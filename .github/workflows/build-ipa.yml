@@ -74,15 +74,5 @@ jobs:
           gh release create "$TAG" FilzaJailed27-BundleID.ipa \
             --repo "$GITHUB_REPOSITORY" \
             --title "FilzaJailed27 + Bundle ID tool ($TAG)" \
-            --notes "Filza 5.0.1 with the iOS 27 Terminus sandbox escape and a new Bundle ID tool.
-
-Open the **ID** bubble inside Filza (or the *Bundle ID* button on the Apps screen):
-* lists every installed app with its bundle identifier, bundle path and data container
-* copies or changes the identifier: the app is packaged into Documents/BundleID/<id>-<App>.ipa
-  with the new identifier applied to the app, its extensions, its watch app and the
-  companion keys that point at it
-* share the ipa straight to Sideloadly / ESign / AppDB to install it
-
-The .ipa is unsigned after the identifier change - any signer re-signs it - so the
-original app stays installed and the new one installs next to it."
+            --notes-file .github/release-notes.md
           echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
