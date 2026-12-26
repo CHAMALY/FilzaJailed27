@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
 jobs:
   ipa:
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
